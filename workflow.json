@@ -1,0 +1,236 @@
+{
+  "name": "Daily Task Submission Tracker",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 10
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -1040,
+        -336
+      ],
+      "id": "9aae973e-7654-4e8c-b342-af6bd41aa6d5",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "15EmBZpAsgQNRJ48PlyJaBwR4SWtuR2DCq9KgKga7jF4",
+          "mode": "list",
+          "cachedResultName": "Daily Task Tracker",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/15EmBZpAsgQNRJ48PlyJaBwR4SWtuR2DCq9KgKga7jF4/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 698307725,
+          "mode": "list",
+          "cachedResultName": "Team",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/15EmBZpAsgQNRJ48PlyJaBwR4SWtuR2DCq9KgKga7jF4/edit#gid=698307725"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -816,
+        -336
+      ],
+      "id": "2aacbb6f-2447-4f0f-832b-9d85b92531a9",
+      "name": "Get Team",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "6Mdeb1asVL8ls8L1",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "15EmBZpAsgQNRJ48PlyJaBwR4SWtuR2DCq9KgKga7jF4",
+          "mode": "list",
+          "cachedResultName": "Daily Task Tracker",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/15EmBZpAsgQNRJ48PlyJaBwR4SWtuR2DCq9KgKga7jF4/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 112406512,
+          "mode": "list",
+          "cachedResultName": "Daily_updates",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/15EmBZpAsgQNRJ48PlyJaBwR4SWtuR2DCq9KgKga7jF4/edit#gid=112406512"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -688,
+        -336
+      ],
+      "id": "566676b9-6a29-455a-bd4f-52a12b92d41f",
+      "name": "Get Updates",
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "6Mdeb1asVL8ls8L1",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// 1. IST-la nethu date (YYYY-MM-DD)\nconst now = new Date();\nconst istParts = new Intl.DateTimeFormat('en-CA', {\n  timeZone: 'Asia/Kolkata',\n  year: 'numeric',\n  month: '2-digit',\n  day: '2-digit'\n}).format(now).split('-').map(Number);\n\nconst targetDate = new Date(Date.UTC(istParts[0], istParts[1] - 1, istParts[2] - 1))\n  .toISOString()\n  .slice(0, 10);\n\n// 2. Clean string & uppercase compare\nconst clean = v => String(v ?? '').trim();\nconst getCol = (row, key) => {\n  const want = key.toLowerCase().replace(/[^a-z0-9]/g, '');\n  for (const [k, v] of Object.entries(row || {})) {\n    if (k.toLowerCase().replace(/[^a-z0-9]/g, '') === want) return v;\n  }\n  return '';\n};\n\n// 3. Team members (Get Team node)\nconst teamItems = $('Get Team').all();\nconst teamMembers = [];\nconst seenIds = new Set();\n\nfor (const item of teamItems) {\n  const row = item.json || {};\n  const id = clean(getCol(row, 'MEMBER ID'));\n  const name = clean(getCol(row, 'NAME'));\n  const email = clean(getCol(row, 'EMAIL ID'));\n  const active = clean(getCol(row, 'ACTIVE')).toLowerCase();\n\n  if (!id || !name) continue;\n  if (active && !['yes', 'y', 'true', '1'].includes(active)) continue;\n\n  const key = id.toUpperCase();\n  if (!seenIds.has(key)) {\n    seenIds.add(key);\n    teamMembers.push({ id, name, email });\n  }\n}\n\n// 4. Daily Updates (Get Updates node - current input)\nconst updateItems = $input.all();\nconst submittedIds = new Set();\n\nfor (const item of updateItems) {\n  const row = item.json || {};\n  const id = clean(getCol(row, 'Member_ID'));\n  const workDate = clean(getCol(row, 'Work_Date')).slice(0, 10);\n  const workDone = clean(getCol(row, 'Work_Done'));\n\n  if (id && workDate === targetDate && workDone.length > 0) {\n    submittedIds.add(id.toUpperCase());\n  }\n}\n\n// 5. Missing members\nconst missingMembers = teamMembers.filter(m => !submittedIds.has(m.id.toUpperCase()));\nconst missingNames = missingMembers.map(m => `${m.id} - ${m.name}`);\n\nconst esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst missingListHtml = missingMembers.length > 0\n  ? `<ol>${missingMembers.map(m => `<li>${esc(m.id)} - ${esc(m.name)}</li>`).join('')}</ol>`\n  : '<p>All team members have submitted their updates.</p>';\n\nreturn [\n  {\n    json: {\n      reportDate: targetDate,\n      totalTeam: teamMembers.length,\n      updatedCount: teamMembers.length - missingMembers.length,\n      missingCount: missingMembers.length,\n      missingNames,\n      missingMembers,\n      missingListHtml\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        -336
+      ],
+      "id": "760005d5-fa15-4df7-bdfe-5c054c540434",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "80258509-1915-4eb4-b6ed-737c976095b8",
+              "leftValue": "={{ $json.missingCount }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        -432,
+        -336
+      ],
+      "id": "2c4afebd-02c2-43e4-b21b-10f1a211b9c3",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "sendTo": "arunvijaysenthilkumar2007@gmail.com",
+        "subject": "=Pending Daily Work Updates - {{ $json.reportDate }} ({{ $json.missingCount }} Pending)",
+        "message": "=<p>Hi Sir,</p>\n<p>Daily work updates not submitted as of <b>{{ $json.reportDate }}</b> ({{ $json.missingCount }} / {{ $json.totalTeam }} members):</p>\n{{ $json.missingListHtml }}\n<p>Updated: {{ $json.updatedCount }} | Pending: {{ $json.missingCount }}</p>",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        -224,
+        -352
+      ],
+      "id": "8b7b6c5d-de26-4578-bee6-a05883bc0cee",
+      "name": "Send a message",
+      "webhookId": "2932071b-edf6-42de-82d6-165fb4fdd9f0",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "fnebSI6ZdOMtSUbU",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get Team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Team": {
+      "main": [
+        [
+          {
+            "node": "Get Updates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Updates": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "4f30c3e0-3e9d-465b-a4af-7de9497ca1fa",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "0c78ce9dbe6763756f4300154cb7b4d3ff54e0267a74bcb7a22b7eea4f8b55e9"
+  },
+  "nodeGroups": [],
+  "id": "aUgkHtdh8NuVgbDy",
+  "tags": []
+}
